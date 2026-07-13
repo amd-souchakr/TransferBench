@@ -37,13 +37,14 @@ int HelpPreset([[maybe_unused]] EnvVars&          ev,
   printf("#                SRC 1 -> Executor -> DST 1\n");
   printf("#                SRC X                DST Y\n");
   printf("\n");
-  printf("# Five Executors are supported by TransferBench\n");
+  printf("# Six Executors are supported by TransferBench\n");
   printf("#   Executor:        SubExecutor:\n");
   printf("#   1) CPU           CPU thread\n");
   printf("#   2) GPU           GPU threadblock/Compute Unit (CU)\n");
   printf("#   3) DMA           N/A.                                 (Must have single SRC, at least one DST)\n");
   printf("#   4) NIC           Queue Pair\n");
   printf("#   5) Batched-DMA   Batch item                           (Must have single SRC, at least one DST)\n");
+  printf("#   6) GISDMA        GPU-initiated SDMA queue             (Must have single GPU SRC, at least one DST)\n");
   printf("\n");
   printf("# Each single line in the configuration file defines a set of Transfers (a Test) to run in parallel\n");
   printf("\n");
@@ -69,6 +70,7 @@ int HelpPreset([[maybe_unused]] EnvVars&          ev,
   printf("#                 - G:    GPU-executed          (Indexed from 0 to # GPUs - 1)\n");
   printf("#                 - D:    DMA-executor          (Indexed from 0 to # GPUs - 1)\n");
   printf("#                 - B:    Batched-DMA-executor  (Indexed from 0 to # GPUs - 1)\n");
+  printf("#                 - S:    GPU-initiated SDMA    (Indexed from 0 to # GPUs - 1)\n");
   printf("#                 - I#.#: NIC executor          (Indexed from 0 to # NICs - 1)\n");
   printf("#                 - N#.#: Nearest NIC executor  (Indexed from 0 to # GPUs - 1)\n");
   printf("#   dstMemL   :   Destination memory locations (Where the data is to be written to)\n");
