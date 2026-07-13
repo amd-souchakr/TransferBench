@@ -50,6 +50,8 @@ public:
   SdmaQueue* getSdmaQueue(int srcDeviceId, int dstDeviceId, int channelIdx = 0);
   SdmaQueue* createSdmaQueue(int srcDeviceId, int dstDeviceId,
                              uint32_t engineId, int* channelIdx = nullptr);
+  // Selects a topology-specific engine for a single-bit HSA mask and
+  // distributes peers over eligible engines when HSA returns a broad mask.
   int getSdmaEngineId(int srcDeviceId, int dstDeviceId);
 
 private:

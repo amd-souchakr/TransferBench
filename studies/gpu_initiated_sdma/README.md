@@ -58,12 +58,14 @@ bandwidth depends on simultaneous per-source edges, not merely on constructing m
 
 ## Focused runner
 
-The runner executes six cases: a CPU-DMA control, GISDMA with 4/8/16 HIP hardware queues at
-256 MiB per edge, and GISDMA with 8/16 queues at 1 GiB per edge. It refuses to run if another
-KFD process is active.
+The runner auto-detects the GPU count and scales three queue points around the number of peers per
+source. On eight GPUs these are 4/8/16 queues; on four GPUs they are 2/4/8. It prints the plan by
+default and refuses to launch TransferBench unless `--execute` is given. Execution also refuses
+to start if another KFD process is active.
 
 ```bash
-./studies/gpu_initiated_sdma/run_study.sh
+./studies/gpu_initiated_sdma/run_study.sh --plan
+./studies/gpu_initiated_sdma/run_study.sh --execute
 ```
 
 Useful overrides:
@@ -71,8 +73,14 @@ Useful overrides:
 ```bash
 TB_BIN=/path/to/TransferBench NUM_ITERATIONS=7 NUM_WARMUPS=3 TIMEOUT_SECONDS=300 \
 RESULTS_ROOT=/scratch/gisdma-results \
-./studies/gpu_initiated_sdma/run_study.sh
+./studies/gpu_initiated_sdma/run_study.sh --execute
 ```
+
+When HSA reports several eligible engines for a peer, the default
+`ANVIL_ENGINE_SELECTION=peer` policy distributes a source GPU's peer queues across the mask.
+Set `ANVIL_ENGINE_SELECTION=lowest` only as a serialization control. A failed HSA engine query is
+fatal; the MI300X OAM table is used only when explicitly requested with
+`ANVIL_USE_HSA_ENGINE=0`.
 
 TransferBench always validates once after all iterations when `ALWAYS_VALIDATE=0`; there is no
 `VALIDATE` environment switch. Each result directory contains `summary.tsv`, full raw logs,

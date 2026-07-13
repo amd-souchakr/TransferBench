@@ -481,12 +481,24 @@ int AnvilLib::getOamId(int deviceId) {
 }
 
 int AnvilLib::getSdmaEngineId(int srcDeviceId, int dstDeviceId) {
-  // ANVIL_USE_HSA_ENGINE=1 (default): query hsa_amd_memory_get_preferred_copy_engine
-  // for the src->dst pair and return the lowest-set-bit engine index.
+  // ANVIL_USE_HSA_ENGINE=1 (default): query
+  // hsa_amd_memory_get_preferred_copy_engine for the src->dst pair. A
+  // single-bit mask identifies the topology-specific engine. Some newer
+  // devices return a broad mask of equally eligible engines; distribute
+  // peers across that mask instead of putting every queue on its lowest bit.
   // ANVIL_USE_HSA_ENGINE=0: use the hardcoded MI300X OAM lookup table.
   static bool useHsaEngine = [] {
     char const* v = getenv("ANVIL_USE_HSA_ENGINE");
     return !v || atoi(v) != 0;
+  }();
+  static bool distributeEligibleEngines = [] {
+    char const* v = getenv("ANVIL_ENGINE_SELECTION");
+    if (!v || std::string(v) == "peer")
+      return true;
+    if (std::string(v) == "lowest")
+      return false;
+    throw std::runtime_error(
+      "ANVIL_ENGINE_SELECTION must be 'peer' or 'lowest'");
   }();
 
   if (useHsaEngine) {
@@ -494,17 +506,45 @@ int AnvilLib::getSdmaEngineId(int srcDeviceId, int dstDeviceId) {
     hsa_status_t status = hsa_amd_memory_get_preferred_copy_engine(
       gpuAgents_.at(dstDeviceId), gpuAgents_.at(srcDeviceId), &mask);
     if (status == HSA_STATUS_SUCCESS && mask != 0) {
-      // Return the index of the lowest set bit (engine 0..15)
-      return __builtin_ctz(mask);
+      unsigned const engineCount = __builtin_popcount(mask);
+      unsigned ordinal = 0;
+      if (distributeEligibleEngines && engineCount > 1) {
+        // Device indices are contiguous. Removing the source index gives the
+        // peers ordinals 0..N-2, so a common broad mask selects distinct
+        // engines for each outbound all-to-all edge.
+        ordinal = srcDeviceId == dstDeviceId
+                    ? 0
+                    : static_cast<unsigned>(dstDeviceId < srcDeviceId
+                                              ? dstDeviceId
+                                              : dstDeviceId - 1);
+        ordinal %= engineCount;
+      }
+
+      uint32_t remaining = mask;
+      while (ordinal-- > 0)
+        remaining &= remaining - 1;
+      int const engineId = __builtin_ctz(remaining);
+      ANVIL_LOG("getSdmaEngineId: src=%d dst=%d mask=0x%08x selected=%d "
+                "policy=%s\n",
+                srcDeviceId, dstDeviceId, mask, engineId,
+                distributeEligibleEngines ? "peer" : "lowest");
+      return engineId;
     }
-    ANVIL_LOG("getSdmaEngineId: HSA preferred engine query failed or returned 0 "
-              "(src=%d dst=%d status=%u mask=%u), falling back to OAM map\n",
-              srcDeviceId, dstDeviceId, (unsigned)status, mask);
+    throw std::runtime_error(
+      "HSA preferred SDMA engine query failed for GPU " +
+      std::to_string(srcDeviceId) + " -> GPU " +
+      std::to_string(dstDeviceId) + " (status " +
+      std::to_string(static_cast<unsigned>(status)) + ", mask " +
+      std::to_string(mask) + "). Set ANVIL_USE_HSA_ENGINE=0 only on an "
+      "MI300X system with the known OAM mapping.");
   }
 
-  // Hardcoded MI300X OAM map fallback (even engines only)
+  // Explicitly requested hardcoded MI300X OAM map (even engines only).
   int srcOamId = getOamId(srcDeviceId);
   int dstOamId = getOamId(dstDeviceId);
+  if (srcOamId < 0 || srcOamId >= 8 || dstOamId < 0 || dstOamId >= 8)
+    throw std::runtime_error(
+      "MI300X OAM SDMA map requires xGMI physical IDs in [0, 7]");
   return mi300xOamMap[srcOamId][dstOamId] * 2;
 }
 
