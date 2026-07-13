@@ -2244,6 +2244,9 @@ namespace {
     std::map<ExeDevice, int> transferCount;
     std::map<ExeDevice, int> useSubIndexCount;
     std::map<ExeDevice, int> totalSubExecs;
+#ifdef ANVIL_EXEC_ENABLED
+    std::map<ExeDevice, size_t> anvilPhysicalCopyCount;
+#endif
 
     // Check that the set of requested transfers is consistent across all ranks
     CheckMultiNodeTransferConsistency(transfers, errors);
@@ -2574,6 +2577,16 @@ namespace {
       break;
 #ifdef ANVIL_EXEC_ENABLED
       case EXE_GPU_INITIATED_DMA:
+      {
+        char const* launchMode = getenv("ANVIL_LAUNCH_MODE");
+        if (launchMode && strcmp(launchMode, "edge") &&
+            strcmp(launchMode, "cta")) {
+          errors.push_back({ERR_FATAL,
+              "ANVIL_LAUNCH_MODE must be 'edge' or 'cta', got '%s'",
+              launchMode});
+          hasFatalError = true;
+          break;
+        }
         if (t.srcs.size() != 1) {
           errors.push_back({ERR_FATAL,
               "Transfer %d: EXE_GPU_INITIATED_DMA requires exactly 1 source, got %zu",
@@ -2581,16 +2594,19 @@ namespace {
           hasFatalError = true;
           break;
         }
-        if (t.dsts.size() != 1) {
+        if (t.dsts.empty()) {
           errors.push_back({ERR_FATAL,
-              "Transfer %d: EXE_GPU_INITIATED_DMA currently requires exactly 1 destination, got %zu",
+              "Transfer %d: EXE_GPU_INITIATED_DMA requires at least 1 destination, got %zu",
               i, t.dsts.size()});
           hasFatalError = true;
           break;
         }
-        if (!IsGpuMemType(t.srcs[0].memType) || !IsGpuMemType(t.dsts[0].memType)) {
+        bool allGpuMemory = IsGpuMemType(t.srcs[0].memType);
+        for (auto const& dst : t.dsts)
+          allGpuMemory &= IsGpuMemType(dst.memType);
+        if (!allGpuMemory) {
           errors.push_back({ERR_FATAL,
-              "Transfer %d: EXE_GPU_INITIATED_DMA source and destination must be GPU memory",
+              "Transfer %d: EXE_GPU_INITIATED_DMA source and all destinations must be GPU memory",
               i});
           hasFatalError = true;
           break;
@@ -2623,14 +2639,19 @@ namespace {
           hasFatalError = true;
           break;
         }
-        if (t.srcs[0].memRank != t.exeDevice.exeRank || t.dsts[0].memRank != t.exeDevice.exeRank) {
+        bool allLocalRank = (t.srcs[0].memRank == t.exeDevice.exeRank);
+        for (auto const& dst : t.dsts)
+          allLocalRank &= (dst.memRank == t.exeDevice.exeRank);
+        if (!allLocalRank) {
           errors.push_back({ERR_FATAL,
               "Transfer %d: EXE_GPU_INITIATED_DMA does not support cross-rank transfers",
               i});
           hasFatalError = true;
           break;
         }
+        anvilPhysicalCopyCount[t.exeDevice] += t.dsts.size();
         break;
+      }
 #else
       case EXE_GPU_INITIATED_DMA:
         errors.push_back({ERR_FATAL,
@@ -2794,6 +2815,20 @@ namespace {
         }
         break;
       }
+#ifdef ANVIL_EXEC_ENABLED
+      case EXE_GPU_INITIATED_DMA:
+      {
+        char const* launchMode = getenv("ANVIL_LAUNCH_MODE");
+        bool const useCta = launchMode && !strcmp(launchMode, "cta");
+        size_t const numCopies = anvilPhysicalCopyCount[exeDevice];
+        if (useCta && numCopies > 1024) {
+          errors.push_back({ERR_FATAL,
+              "GISDMA source GPU %d requests %zu physical copies in CTA mode; maximum is 1024",
+              exeDevice.exeIndex, numCopies});
+        }
+        break;
+      }
+#endif
       default:
         break;
       }
@@ -2919,8 +2954,22 @@ namespace {
 
     // For EXE_GPU_INITIATED_DMA (anvil)
 #ifdef ANVIL_EXEC_ENABLED
-    vector<sdma_ep::SdmaQueueInfo> anvilQueues; ///< One KFD SDMA queue per transfer
+    struct AnvilWorkItem
+    {
+      anvil::SdmaQueueDeviceHandle* handle;
+      void*                         dst;
+      void*                         src;
+      size_t                        numBytes;
+      uint64_t*                     completionSignal;
+      int                           resourceIdx;
+      int                           destinationIdx;
+    };
+    vector<sdma_ep::SdmaQueueInfo> anvilQueues; ///< One KFD SDMA queue per physical copy
     vector<uint64_t*> anvilCompletionSignals;  ///< Uncached SDMA-written completion counters
+    vector<AnvilWorkItem> anvilWorkItems;       ///< Host copy of flattened physical-copy work
+    AnvilWorkItem* anvilWorkItemsGpu = nullptr; ///< Device copy consumed by the CTA kernel
+    bool anvilUseCta = false;                   ///< One CTA launch per source executor
+    int anvilCtaThreads = 0;                    ///< Smallest whole-wave CTA covering all work
 #endif
   };
 
@@ -4272,7 +4321,8 @@ static bool IsConfiguredGid(union ibv_gid const& gid)
 #ifdef ANVIL_EXEC_ENABLED
   // Initialize anvil SDMA queues for EXE_GPU_INITIATED_DMA executor.
   // Uses AnvilLib singleton: init (idempotent), connect, createSdmaQueue.
-  // Stores SdmaQueueInfo (deviceHandle, src/dst device IDs, channelIdx) per resource.
+  // Flattens every resource/destination pair into one physical-copy work item.
+  // Stores one queue, completion signal, and device work descriptor per copy.
   // The SdmaQueue objects are owned by AnvilLib and live for the process lifetime.
   static ErrResult PrepareAnvilExecutor(ConfigOptions    const& cfg,
                                         vector<Transfer> const& transfers,
@@ -4293,52 +4343,108 @@ static bool IsConfiguredGid(union ibv_gid const& gid)
       anvil::AnvilLib& anvilLib = anvil::AnvilLib::getInstance();
       anvilLib.init();
 
-      int const numResources = exeInfo.resources.size();
-      exeInfo.anvilQueues.resize(numResources);
-      exeInfo.anvilCompletionSignals.resize(numResources, nullptr);
+      size_t numWorkItems = 0;
+      for (auto const& rss : exeInfo.resources)
+        numWorkItems += rss.dstMem.size();
+      if (numWorkItems == 0)
+        return {ERR_FATAL, "PrepareAnvilExecutor: no physical copies for GPU %d",
+                srcDeviceId};
+      if (exeInfo.anvilUseCta && numWorkItems > 1024)
+        return {ERR_FATAL,
+                "PrepareAnvilExecutor: CTA mode supports at most 1024 physical copies per source, got %zu",
+                numWorkItems};
 
-      for (int i = 0; i < numResources; ++i) {
+      exeInfo.anvilQueues.resize(numWorkItems);
+      exeInfo.anvilCompletionSignals.resize(numWorkItems, nullptr);
+      exeInfo.anvilWorkItems.resize(numWorkItems);
+      vector<uint32_t> selectedEngines;
+      selectedEngines.reserve(numWorkItems);
+
+      size_t workIdx = 0;
+      for (int i = 0; i < (int)exeInfo.resources.size(); ++i) {
         Transfer const& t     = transfers[exeInfo.resources[i].transferIdx];
-        int const dstDeviceId = t.dsts[0].memIndex;
+        TransferResources const& rss = exeInfo.resources[i];
+        for (int dstIdx = 0; dstIdx < (int)t.dsts.size(); ++dstIdx, ++workIdx) {
+          int const dstDeviceId = t.dsts[dstIdx].memIndex;
 
-        // Enable peer access and resolve XGMI-optimal SDMA engine; create queue
-        int channelIdx = -1;
-        anvil::EnablePeerAccess(srcDeviceId, dstDeviceId);
-        uint32_t const engineId = static_cast<uint32_t>(
-          anvilLib.getSdmaEngineId(srcDeviceId, dstDeviceId));
+          // Enable peer access and resolve XGMI-optimal SDMA engine; create queue
+          int channelIdx = -1;
+          anvil::EnablePeerAccess(srcDeviceId, dstDeviceId);
+          uint32_t const engineId = static_cast<uint32_t>(
+            anvilLib.getSdmaEngineId(srcDeviceId, dstDeviceId));
+          selectedEngines.push_back(engineId);
 
-        if (verbose) {
-          System::Get().Log("[ANVIL]   resource[%d]: transfer %d  dst GPU %d  SDMA engine %u\n",
-                            i, exeInfo.resources[i].transferIdx, dstDeviceId, engineId);
+          if (verbose) {
+            System::Get().Log("[ANVIL]   work[%zu]: resource %d transfer %d dst[%d] GPU %d SDMA engine %u\n",
+                              workIdx, i, rss.transferIdx, dstIdx,
+                              dstDeviceId, engineId);
+          }
+
+          anvil::SdmaQueue* queue = anvilLib.createSdmaQueue(
+            srcDeviceId, dstDeviceId, engineId, &channelIdx);
+          if (!queue) {
+            return {ERR_FATAL,
+                    "PrepareAnvilExecutor: createSdmaQueue failed for src=%d dst=%d",
+                    srcDeviceId, dstDeviceId};
+          }
+
+          // Populate SdmaQueueInfo from the created SdmaQueue
+          exeInfo.anvilQueues[workIdx].deviceHandle = queue->deviceHandle();
+          exeInfo.anvilQueues[workIdx].srcDeviceId  = srcDeviceId;
+          exeInfo.anvilQueues[workIdx].dstDeviceId  = dstDeviceId;
+          exeInfo.anvilQueues[workIdx].channelIdx   = channelIdx;
+
+          // The ring read pointer describes packet consumption, not an explicit
+          // memory-completion event. Use an uncached word updated by an explicit
+          // SDMA fence packet ordered after the copy as the completion primitive.
+          ERR_CHECK(hipExtMallocWithFlags(
+            reinterpret_cast<void**>(&exeInfo.anvilCompletionSignals[workIdx]),
+            sizeof(uint64_t), hipDeviceMallocUncached));
+          ERR_CHECK(hipMemset(exeInfo.anvilCompletionSignals[workIdx], 0,
+                              sizeof(uint64_t)));
+
+          ExeInfo::AnvilWorkItem& item = exeInfo.anvilWorkItems[workIdx];
+          item.handle = reinterpret_cast<anvil::SdmaQueueDeviceHandle*>(
+            queue->deviceHandle());
+          item.dst = rss.dstMem[dstIdx];
+          item.src = rss.srcMem[0];
+          item.numBytes = rss.numBytes;
+          item.completionSignal = exeInfo.anvilCompletionSignals[workIdx];
+          item.resourceIdx = i;
+          item.destinationIdx = dstIdx;
+
+          if (verbose) {
+            System::Get().Log("[ANVIL]   work[%zu]: channelIdx %d deviceHandle %p\n",
+                              workIdx, channelIdx,
+                              (void*)queue->deviceHandle());
+          }
         }
+      }
 
-        anvil::SdmaQueue* queue = anvilLib.createSdmaQueue(
-          srcDeviceId, dstDeviceId, engineId, &channelIdx);
-        if (!queue) {
-          return {ERR_FATAL,
-                  "PrepareAnvilExecutor: createSdmaQueue failed for src=%d dst=%d",
-                  srcDeviceId, dstDeviceId};
+      ERR_CHECK(hipMalloc(reinterpret_cast<void**>(&exeInfo.anvilWorkItemsGpu),
+                          numWorkItems * sizeof(ExeInfo::AnvilWorkItem)));
+      ERR_CHECK(hipMemcpy(exeInfo.anvilWorkItemsGpu,
+                          exeInfo.anvilWorkItems.data(),
+                          numWorkItems * sizeof(ExeInfo::AnvilWorkItem),
+                          hipMemcpyHostToDevice));
+
+      hipDeviceProp_t props{};
+      ERR_CHECK(hipGetDeviceProperties(&props, srcDeviceId));
+      int const waveSize = props.warpSize;
+      exeInfo.anvilCtaThreads = static_cast<int>(
+        ((numWorkItems + waveSize - 1) / waveSize) * waveSize);
+      if (verbose) {
+        std::ostringstream engines;
+        for (size_t i = 0; i < selectedEngines.size(); ++i) {
+          if (i) engines << ',';
+          engines << selectedEngines[i];
         }
-
-        // Populate SdmaQueueInfo from the created SdmaQueue
-        exeInfo.anvilQueues[i].deviceHandle = queue->deviceHandle();
-        exeInfo.anvilQueues[i].srcDeviceId  = srcDeviceId;
-        exeInfo.anvilQueues[i].dstDeviceId  = dstDeviceId;
-        exeInfo.anvilQueues[i].channelIdx   = channelIdx;
-
-        // The ring read pointer describes packet consumption, not an explicit
-        // memory-completion event. Use an uncached word updated by an explicit
-        // SDMA fence packet ordered after the copy as the completion primitive.
-        ERR_CHECK(hipExtMallocWithFlags(
-          reinterpret_cast<void**>(&exeInfo.anvilCompletionSignals[i]),
-          sizeof(uint64_t), hipDeviceMallocUncached));
-        ERR_CHECK(hipMemset(exeInfo.anvilCompletionSignals[i], 0,
-                            sizeof(uint64_t)));
-
-        if (verbose) {
-          System::Get().Log("[ANVIL]   resource[%d]: channelIdx %d  deviceHandle %p\n",
-                            i, channelIdx, (void*)queue->deviceHandle());
-        }
+        System::Get().Log(
+          "[ANVIL] launch source=%d mode=%s work_items=%zu kernel_launches=%zu threads=%d engines=%s\n",
+          srcDeviceId, exeInfo.anvilUseCta ? "cta" : "edge", numWorkItems,
+          exeInfo.anvilUseCta ? size_t{1} : numWorkItems,
+          exeInfo.anvilUseCta ? exeInfo.anvilCtaThreads : 1,
+          engines.str().c_str());
       }
     } catch (std::exception const& ex) {
       return {ERR_FATAL, "PrepareAnvilExecutor: exception: %s", ex.what()};
@@ -4505,11 +4611,34 @@ static bool IsConfiguredGid(union ibv_gid const& gid)
     if (IsGpuExeType(exeDevice.exeType) && exeDevice.exeRank == localRank) {
       ERR_CHECK(hipSetDevice(exeDevice.exeIndex));
 
+#ifdef ANVIL_EXEC_ENABLED
+      if (exeDevice.exeType == EXE_GPU_INITIATED_DMA) {
+        char const* mode = getenv("ANVIL_LAUNCH_MODE");
+        if (!mode || !strcmp(mode, "edge")) {
+          exeInfo.anvilUseCta = false;
+        } else if (!strcmp(mode, "cta")) {
+          exeInfo.anvilUseCta = true;
+        } else {
+          return {ERR_FATAL,
+                  "ANVIL_LAUNCH_MODE must be 'edge' or 'cta', got '%s'",
+                  mode};
+        }
+      }
+#endif
+
       // Determine how many streams to use
-      int const numStreamsToUse = (exeDevice.exeType == EXE_GPU_DMA || exeDevice.exeType == EXE_GPU_BDMA ||
-                                  exeDevice.exeType == EXE_GPU_INITIATED_DMA ||
-                                  (exeDevice.exeType == EXE_GPU_GFX && cfg.gfx.useMultiStream))
-                                  ? exeInfo.resources.size() : 1;
+      int numStreamsToUse = 1;
+      if (exeDevice.exeType == EXE_GPU_DMA || exeDevice.exeType == EXE_GPU_BDMA ||
+          (exeDevice.exeType == EXE_GPU_GFX && cfg.gfx.useMultiStream)) {
+        numStreamsToUse = exeInfo.resources.size();
+      }
+#ifdef ANVIL_EXEC_ENABLED
+      if (exeDevice.exeType == EXE_GPU_INITIATED_DMA && !exeInfo.anvilUseCta) {
+        numStreamsToUse = 0;
+        for (auto const& rss : exeInfo.resources)
+          numStreamsToUse += rss.dstMem.size();
+      }
+#endif
       exeInfo.streams.resize(numStreamsToUse);
 
       // Create streams
@@ -4766,10 +4895,14 @@ static bool IsConfiguredGid(union ibv_gid const& gid)
       // SdmaQueue objects are owned by the AnvilLib singleton and are destroyed
       // at process exit. Clear the info vector to drop our references.
       ERR_CHECK(hipSetDevice(exeDevice.exeIndex));
+      if (exeInfo.anvilWorkItemsGpu)
+        ERR_CHECK(hipFree(exeInfo.anvilWorkItemsGpu));
+      exeInfo.anvilWorkItemsGpu = nullptr;
       for (auto signal : exeInfo.anvilCompletionSignals)
         ERR_CHECK(hipFree(signal));
       exeInfo.anvilCompletionSignals.clear();
       exeInfo.anvilQueues.clear();
+      exeInfo.anvilWorkItems.clear();
     }
 #endif
 
@@ -5784,19 +5917,40 @@ static bool IsConfiguredGid(union ibv_gid const& gid)
   }
 
 #ifdef ANVIL_EXEC_ENABLED
-  // Single-thread kernel: writes one SDMA linear-copy packet to the KFD ring buffer
-  // via the SdmaQueue device handle, then spin-polls until the SDMA engine completes.
-  // Must be launched as <<<dim3(1), dim3(1)>>> on the source GPU.
-  __global__ void AnvilTransferKernel(anvil::SdmaQueueDeviceHandle* handlePtr,
-                                      void* dst, void const* src, size_t numBytes,
-                                      uint64_t* completionSignal)
+  __device__ __forceinline__ uint64_t
+  SubmitAnvilWorkItem(ExeInfo::AnvilWorkItem const& item)
   {
     uint64_t const expected =
-      __hip_atomic_load(completionSignal, __ATOMIC_RELAXED,
+      __hip_atomic_load(item.completionSignal, __ATOMIC_RELAXED,
                         __HIP_MEMORY_SCOPE_AGENT) + 1;
-    anvil::put_fence(*handlePtr, dst, const_cast<void*>(src), numBytes,
-                     completionSignal, static_cast<uint32_t>(expected));
-    anvil::waitSignal(completionSignal, expected);
+    anvil::put_fence(*item.handle, item.dst, item.src, item.numBytes,
+                     item.completionSignal,
+                     static_cast<uint32_t>(expected));
+    return expected;
+  }
+
+  // Compatibility path: one single-thread kernel launch per physical edge.
+  __global__ void AnvilTransferKernel(ExeInfo::AnvilWorkItem const* workItems,
+                                      size_t workIdx)
+  {
+    ExeInfo::AnvilWorkItem const& item = workItems[workIdx];
+    uint64_t const expected = SubmitAnvilWorkItem(item);
+    anvil::waitSignal(item.completionSignal, expected);
+  }
+
+  // CTA path: one launch per source GPU. Each active lane submits one physical
+  // copy to its own KFD queue. The barrier ensures every queue is rung before
+  // any lane can finish polling and let the CTA retire.
+  __global__ void AnvilCtaTransferKernel(
+    ExeInfo::AnvilWorkItem const* workItems, size_t numWorkItems)
+  {
+    size_t const workIdx = threadIdx.x;
+    uint64_t expected = 0;
+    if (workIdx < numWorkItems)
+      expected = SubmitAnvilWorkItem(workItems[workIdx]);
+    __syncthreads();
+    if (workIdx < numWorkItems)
+      anvil::waitSignal(workItems[workIdx].completionSignal, expected);
   }
 #endif // ANVIL_EXEC_ENABLED
 
@@ -5929,41 +6083,59 @@ static bool IsConfiguredGid(union ibv_gid const& gid)
     ERR_CHECK(hipSetDevice(deviceIdx));
 
     auto cpuStart = std::chrono::high_resolution_clock::now();
+    size_t const numWorkItems = exeInfo.anvilWorkItems.size();
 
-    for (int i = 0; i < (int)exeInfo.resources.size(); ++i) {
-      TransferResources const& rss = exeInfo.resources[i];
-      sdma_ep::SdmaQueueInfo const& qi = exeInfo.anvilQueues[i];
-
-      anvil::SdmaQueueDeviceHandle* handle =
-        reinterpret_cast<anvil::SdmaQueueDeviceHandle*>(qi.deviceHandle);
-
-      void*       dst    = rss.dstMem[0];
-      void const* src    = rss.srcMem[0];
-      size_t      nbytes = rss.numBytes;
-
-      ERR_CHECK(hipEventRecord(exeInfo.startEvents[i], exeInfo.streams[i]));
-      hipLaunchKernelGGL(AnvilTransferKernel,
-                         dim3(1), dim3(1), 0, exeInfo.streams[i],
-                         handle, dst, const_cast<void*>(src), nbytes,
-                         exeInfo.anvilCompletionSignals[i]);
+    if (exeInfo.anvilUseCta) {
+      ERR_CHECK(hipEventRecord(exeInfo.startEvents[0], exeInfo.streams[0]));
+      hipLaunchKernelGGL(AnvilCtaTransferKernel,
+                         dim3(1), dim3(exeInfo.anvilCtaThreads), 0,
+                         exeInfo.streams[0], exeInfo.anvilWorkItemsGpu,
+                         numWorkItems);
       ERR_CHECK(hipGetLastError());
-      ERR_CHECK(hipEventRecord(exeInfo.stopEvents[i], exeInfo.streams[i]));
-    }
+      ERR_CHECK(hipEventRecord(exeInfo.stopEvents[0], exeInfo.streams[0]));
+      ERR_CHECK(hipStreamSynchronize(exeInfo.streams[0]));
+    } else {
+      for (size_t i = 0; i < numWorkItems; ++i) {
+        ERR_CHECK(hipEventRecord(exeInfo.startEvents[i], exeInfo.streams[i]));
+        hipLaunchKernelGGL(AnvilTransferKernel,
+                           dim3(1), dim3(1), 0, exeInfo.streams[i],
+                           exeInfo.anvilWorkItemsGpu, i);
+        ERR_CHECK(hipGetLastError());
+        ERR_CHECK(hipEventRecord(exeInfo.stopEvents[i], exeInfo.streams[i]));
+      }
 
-    for (auto stream : exeInfo.streams)
-      ERR_CHECK(hipStreamSynchronize(stream));
+      for (auto stream : exeInfo.streams)
+        ERR_CHECK(hipStreamSynchronize(stream));
+    }
 
     auto cpuDelta = std::chrono::high_resolution_clock::now() - cpuStart;
     double cpuDeltaMsec = std::chrono::duration_cast<std::chrono::duration<double>>(cpuDelta).count() * 1000.0;
 
     if (iteration >= 0) {
       exeInfo.totalDurationMsec += cpuDeltaMsec;
-      for (int i = 0; i < (int)exeInfo.resources.size(); ++i) {
+      vector<double> resourceDurationMsec(exeInfo.resources.size(), 0.0);
+      if (exeInfo.anvilUseCta) {
         float gpuDeltaMsec = 0.0f;
-        ERR_CHECK(hipEventElapsedTime(&gpuDeltaMsec, exeInfo.startEvents[i], exeInfo.stopEvents[i]));
-        exeInfo.resources[i].totalDurationMsec += gpuDeltaMsec;
+        ERR_CHECK(hipEventElapsedTime(&gpuDeltaMsec, exeInfo.startEvents[0],
+                                     exeInfo.stopEvents[0]));
+        std::fill(resourceDurationMsec.begin(), resourceDurationMsec.end(),
+                  gpuDeltaMsec);
+      } else {
+        for (size_t i = 0; i < numWorkItems; ++i) {
+          float gpuDeltaMsec = 0.0f;
+          ERR_CHECK(hipEventElapsedTime(&gpuDeltaMsec, exeInfo.startEvents[i],
+                                       exeInfo.stopEvents[i]));
+          int const resourceIdx = exeInfo.anvilWorkItems[i].resourceIdx;
+          resourceDurationMsec[resourceIdx] = std::max(
+            resourceDurationMsec[resourceIdx],
+            static_cast<double>(gpuDeltaMsec));
+        }
+      }
+      for (int i = 0; i < (int)exeInfo.resources.size(); ++i) {
+        exeInfo.resources[i].totalDurationMsec += resourceDurationMsec[i];
         if (cfg.general.recordPerIteration)
-          exeInfo.resources[i].perIterMsec.push_back(gpuDeltaMsec);
+          exeInfo.resources[i].perIterMsec.push_back(
+            resourceDurationMsec[i]);
       }
     }
 

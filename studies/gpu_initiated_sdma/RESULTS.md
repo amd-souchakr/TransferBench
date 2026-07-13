@@ -5,6 +5,10 @@
 > completion-semantics audit replaced ring-read-pointer polling with an explicit SDMA fence. The
 > audited implementation still reached 2.464 TB/s at 1 GiB per edge, corresponding to 325--332
 > GB/s per source GPU. See [COMPLETION_AUDIT.md](COMPLETION_AUDIT.md).
+>
+> A newer CTA implementation reduces all-to-all launches from 56 to 8 while preserving explicit
+> fence completion. Its adaptive 1 KiB--1 GiB measurements and current CPU-DMA comparison are in
+> [CTA_RESULTS.md](CTA_RESULTS.md).
 
 ## Executive summary
 

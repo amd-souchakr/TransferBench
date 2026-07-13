@@ -98,10 +98,14 @@ The reference GISDMA executor accepted configurations it did not implement corre
 - The study runner set a nonexistent `VALIDATE` variable. TransferBench actually validates once
   at the end by default.
 
-GISDMA now rejects multiple destinations, SubExecutor counts other than one,
-`NUM_SUBITERATIONS != 1`, non-GPU endpoints, and messages above 1 GiB. HSA initialization and
-agent lookup failures now propagate as errors. The runner explicitly uses `ALWAYS_VALIDATE=0`
-and labels every case as final-validation mode.
+The original completion-audited edge path rejected multiple destinations until their queue,
+completion, timing, and validation accounting could be implemented. The later CTA work now
+supports one or more GPU destinations by flattening one queue/fence descriptor per physical copy;
+shared-source broadcast is covered in [CTA_RESULTS.md](CTA_RESULTS.md). GISDMA still rejects
+SubExecutor counts other than one, `NUM_SUBITERATIONS != 1`, non-GPU endpoints, cross-rank
+transfers, and messages above 1 GiB. HSA initialization and agent lookup failures propagate as
+errors. The runner explicitly uses `ALWAYS_VALIDATE=0` and labels every case as final-validation
+mode.
 
 ## Remaining limitations
 
@@ -110,7 +114,7 @@ and labels every case as final-validation mode.
 - The device-side completion poll has no wall-clock timeout. A lost queue or GPU fault can hang
   the kernel until external process timeout or GPU recovery.
 - Transfers above 1 GiB require packet chunking rather than the current explicit rejection.
-- Multi-destination GISDMA should create and report one queue/fence per destination instead of
-  being added until that accounting is implemented.
+- Multi-destination GISDMA is local-rank only and is capped at 1,024 physical copies per source;
+  multi-node collective support remains out of scope.
 - Process-level replication is still needed for stable performance ranking, but it does not alter
   the completion or byte-accounting conclusions above.
