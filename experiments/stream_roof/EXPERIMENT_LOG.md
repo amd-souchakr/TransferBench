@@ -13,8 +13,10 @@ be reproduced, trusted, and extended.
 - **Artifacts in this directory:**
   - `stream_roof.py` — kernel/protocol comparison sweep (gfx_copy vs gfx_reduce, + sanity + cache-contrast lines).
   - `cu_sweep.py` — CU-concurrency sweep (1..64 CUs), the cleaner roofline chart.
+  - `knob_sweep.py` — mem-type / kernel-knob / direction sweep (NT stores/loads, unroll, word size, fine-grained/uncached/managed dst, remote read).
   - `results.csv`, `stream_roof.png` — outputs of `stream_roof.py`.
   - `cu_sweep.csv`, `cu_sweep.png` — outputs of `cu_sweep.py`.
+  - `knob_sweep.csv`, `knob_sweep_kernel.png`, `knob_sweep_path.png` — outputs of `knob_sweep.py`.
 
 ---
 
@@ -194,6 +196,96 @@ Plateau BW (median over ≥64 MB) by CU count:
 
 ![cu_sweep](cu_sweep.png)
 
+### 4.3 `knob_sweep.py` — mem-type / kernel-knob / direction (8 CU, N=1)
+
+Every "relevant option" that can be changed **without touching the code** was swept
+against a common baseline (gfx_copy, `G0->G0->G1`, `GFX_UNROLL=4`, `GFX_WORD_SIZE=4`,
+`GFX_TEMPORAL=0`). Memory type is selected by the **triplet letter** (`G`/`F`/`U`/`M`),
+not an env var, in config mode; the kernel knobs are env vars. All series **PASS**.
+
+| variant | plateau GB/s | vs base | knee (≥95%) | R_msg (Mmsg/s) |
+|---|---:|---:|---:|---:|
+| **baseline** (copy, unroll4, word4, temporal0) | 56.5 | — | 32 MB | 0.64 |
+| NT loads (`GFX_TEMPORAL=1`) | 54.1 | −4.2% | 64 MB | 0.64 |
+| NT stores (`GFX_TEMPORAL=2`) | 56.3 | −0.4% | 16 MB | 0.62 |
+| NT both (`GFX_TEMPORAL=3`) | 55.9 | −1.1% | **4 MB** | 0.64 |
+| unroll=2 | 55.1 | −2.5% | 32 MB | 0.67 |
+| unroll=8 | 57.0 | **+1.0%** | 32 MB | 0.66 |
+| word=2 (float2) | 54.4 | −3.6% | 32 MB | 0.67 |
+| dst fine-grained (`F1`) | 56.5 | −0.0% | 32 MB | 0.67 |
+| dst uncached (`U1`) | 56.4 | −0.2% | **4 MB** | 0.67 |
+| dst managed (`M1`) | 54.3 | −3.8% | 16 MB | 0.72 |
+| **remote read** (`G0->G1->G1`) | **60.2** | **+6.6%** | **4 MB** | 0.59 |
+
+**The asymptotic plateau is fabric-bound and almost knob-independent (~54–57 GB/s);
+the real, high-ROI differences live in the 1–16 MB "working-set" band**, where the
+default coarse-grained path pays a destination-side cache-eviction penalty. Three
+options remove most of it. Mid-band BW at **4 MB** (baseline = 48.9 GB/s):
+
+| variant | 4 MB GB/s | vs base |
+|---|---:|---:|
+| remote read (`G0->G1->G1`) | 58.0 | **+18.5%** |
+| dst uncached (`U1`) | 55.5 | **+13.4%** |
+| NT both (`GFX_TEMPORAL=3`) | 53.8 | **+10.0%** |
+| unroll=8 | 49.8 | +1.7% |
+| baseline | 48.9 | — |
+| dst fine-grained (`F1`) | 48.7 | −0.5% |
+| unroll=2 | 46.1 | −5.9% |
+| word=2 (float2) | 45.4 | −7.2% |
+
+Takeaways:
+
+- **Remote read wins outright** (+6.6% plateau, +18.5% at 4 MB). Making the *DST* GPU
+  the executor turns the remote write + `__threadfence_system` into a remote *read* +
+  local write; the ordering fence is cheaper and the write side hits local HBM/cache,
+  so the fabric fills sooner. This matches §2's earlier point observation (~60 vs ~57).
+- **Cache-bypass on the destination helps mid-band, not the plateau.** `GFX_TEMPORAL=3`
+  (NT both) and uncached dst memory (`U1`) both pull the knee from 32 MB down to 4 MB —
+  they stop the coarse-grained destination from polluting/evicting cache, so the 1–16 MB
+  region runs at near-plateau. `GFX_TEMPORAL=1` (NT loads only) is a net *loss* (the
+  source read is not the bottleneck; marking it NT just costs cache locality).
+- **`float2` and `unroll=2` are strictly worse** here (fewer bytes/instruction, fewer
+  reads in flight). `unroll=8` is marginally best at the plateau. **Don't lower word
+  size or unroll for streaming.**
+- **Managed memory (`M1`) is ~4% slower** (page-fault / migration overhead) and
+  fine-grained (`F1`) is a wash vs default for this one-way copy.
+
+![knob_sweep_path](knob_sweep_path.png)
+![knob_sweep_kernel](knob_sweep_kernel.png)
+
+### 4.4 Is the remote-read advantage a measurement artifact? (No.)
+
+Reported BW = `numBytes / (maxStopCycle − minStartCycle)`, and that in-kernel window
+includes `__threadfence_system`, which is *cheaper for read* (orders local writes) than
+*for write* (drains remote stores over XGMI). So one might suspect read looks faster only
+because the write case is charged an extra fixed fence-drain latency. A fixed additive
+`t_fence` makes two falsifiable predictions: (1) the write−read **time gap is ~constant**
+across sizes, and (2) the **% advantage decays to 0** as `s→∞`. Both are false:
+
+| size | write GB/s | read GB/s | write−read time gap | read adv |
+|---:|---:|---:|---:|---:|
+| 1 MB | 46.3 | 54.1 | 3.3 µs | +16.8% |
+| 4 MB | 48.9 | 58.0 | 13.4 µs | +18.5% |
+| 64 MB | 55.8 | 60.2 | 88.5 µs | +7.9% |
+| 256 MB | 56.7 | 60.3 | **279 µs** | **+6.3%** |
+
+The time gap **grows ~linearly with bytes** (3→279 µs) — the signature of a per-byte
+*rate* difference, not a latency tail (a real µs-scale fence is <0.03% of the 4.7 ms it
+takes to move 256 MB). And the advantage **converges to ~6.3%**, not 0. So:
+
+- **Plateau gap (~6%) is a genuine XGMI+HBM read/write injection asymmetry**, not timing.
+- **Mid-band excess (up to ~20% at 1–8 MB) is a real destination cache-eviction effect** —
+  independently reproduced by `GFX_TEMPORAL=3` and uncached dst (§4.3), which close most
+  of it *without* changing direction.
+- **Discounting application-level sync doesn't rescue the artifact claim:** TransferBench
+  omits producer/consumer readiness signaling (RTS/CTS, ready/consumed flags) *symmetrically*
+  for both directions, so it can't bias read vs write. The only in-window sync
+  (`__threadfence_system`) is included for both and negligible at scale.
+- **Only honest caveats:** (a) at ≤ few-KB messages the fence dominates, so "BW" there is
+  really completion latency (cheaper for read) — but that's the message-rate floor, not the
+  plateau; (b) *representativeness* — this is the raw one-way roof; under bidirectional /
+  mesh load, executor-side read-queue occupancy may shrink or invert the read advantage.
+
 ---
 
 ## 5. Analysis & interpretation
@@ -285,8 +377,12 @@ uv run experiments/stream_roof/stream_roof.py
 # CU concurrency sweep (1..64 CUs) -> cu_sweep.csv + cu_sweep.png
 uv run experiments/stream_roof/cu_sweep.py
 
-# Re-render cu_sweep.png from existing CSV (no benchmark run)
+# Mem-type / kernel-knob / direction sweep -> knob_sweep.csv + knob_sweep_*.png
+uv run experiments/stream_roof/knob_sweep.py
+
+# Re-render PNGs from existing CSV (no benchmark run)
 uv run experiments/stream_roof/cu_sweep.py --replot
+uv run experiments/stream_roof/knob_sweep.py --replot
 ```
 
 Both scripts are self-contained (`uv` PEP-723 inline deps: matplotlib, numpy) and
@@ -304,23 +400,41 @@ CSV schema:
 
 ## 8. Ideas for further exploration
 
-- **Bidirectional / full-duplex roof:** run `2 4 (G0->G0->G1) (G1->G1->G0)` and
-  compare aggregate vs 2× the one-way plateau (~103 GB/s measured → link is
-  ~full-duplex).
-- **Remote read vs remote write:** sweep `G0->G1->G1` (DST as executor) — remote
-  read measured slightly higher (~60 vs ~57).
-- **SDMA path:** sweep `G0->D0->G1`; note SDMA timing includes queue/submit
-  overhead (no in-kernel `wall_clock64`), so it is not strictly launch-free.
-- **Non-temporal stores:** add a `GFX_TEMPORAL=3` line to see cache-bypass effect
-  on the rise and plateau.
-- **`BLOCK_BYTES` sweep:** lower it (e.g. 64) to engage more CUs at smaller `s`
-  and shift where the CU curves separate.
-- **XCC placement:** `XCC_PREF_TABLE` / `exeSubIndex` to pin XCCs and study
-  injection from specific XCCs.
-- **Latency isolation:** the ~1.5 µs floor is `__threadfence_system` drain; a
-  4-byte transfer with `USE_HIP_EVENTS=0` gives the launch-inclusive number
-  (~14 µs) for comparison.
-- **Non-power-of-two / unaligned sizes** to probe `BLOCK_BYTES` tail handling
-  (loop2/loop3 in the kernel).
-- **Multi-pair contention:** run several pairs concurrently to see per-link
-  bandwidth under mesh load (vs the isolated ~57 GB/s here).
+**Done** (see §4.3, `knob_sweep.py`): remote read vs remote write, non-temporal
+loads/stores/both, `GFX_UNROLL`, `GFX_WORD_SIZE`, and fine-grained/uncached/managed
+destination memory. Headline: **remote read + cache-bypass on the destination are the
+only knobs that move the number**, and mostly in the 1–16 MB band, not the plateau.
+
+### High-ROI next experiments (2-GPU, out-of-the-box, no code changes)
+
+Ranked by expected insight per minute of runtime. Each is a small edit to the config
+generator in one of the existing scripts (add a series / change the triplet or env).
+
+1. **Bidirectional / full-duplex roof** *(cheap, high value)* — run
+   `-2 (G0->G0->G1 8 <s>) (G1->G1->G0 8 <s>)` across the sweep and compare the
+   **aggregate** to 2× the one-way plateau. Prior point measurement (~103 GB/s ≈ 51.6
+   each way) suggests the link is ~full-duplex; a full sweep shows whether contention
+   appears at any size. Reuse `knob_sweep.py`'s driver with a two-transfer triplet.
+2. **Remote-read × CU sweep** *(cheap)* — remote read won by +6.6%; re-run `cu_sweep.py`
+   with `G0->G1->G1` to find its saturation CU count (does it also plateau by 4 CUs, or
+   does the local-write side want more?). Best single follow-up to the CU result.
+3. **`BLOCK_BYTES` sweep** *(cheap)* — lower `BLOCK_BYTES` (256 → 128 → 64) with a fixed
+   large CU count and watch where the small-`s` CU-clamp knee moves (§5.2). Directly
+   probes the message-rate floor mechanism; pairs with `cu_sweep.py`.
+4. **NT-both / uncached × CU** — the mid-band winners were measured only at 8 CU. Sweep
+   CU count for `GFX_TEMPORAL=3` and `U1` to see if cache-bypass lets *fewer* CUs reach
+   the plateau (relevant when CUs are scarce).
+5. **SDMA path** — sweep `G0->D0->G1` (DMA executor). Note SDMA timing includes
+   queue/submit overhead (no in-kernel `wall_clock64`), so annotate it as not strictly
+   launch-free; still useful as a GFX-vs-SDMA injection comparison.
+6. **`XCC_PREF_TABLE` placement** — pin the executing XCC(s) for `G0->G0->G1` and study
+   whether specific XCCs inject into the XGMI link faster (8 XCCs, 1 link).
+7. **`GFX_WAVE_ORDER` / `GFX_SE_TYPE`** — the remaining untried kernel knobs; wave stride
+   order (0–5) and warp-vs-threadblock SubExecutors. Low expected effect on the plateau
+   (fabric-bound) but may shift the rise; add as extra series to `knob_sweep.py`.
+8. **Multi-pair contention** — run several disjoint pairs concurrently (`G0->G0->G1`,
+   `G2->G2->G3`, …) to see per-link bandwidth under mesh load vs the isolated ~57 GB/s.
+9. **Latency isolation** — a 4-byte transfer with `USE_HIP_EVENTS=0` gives the
+   launch-inclusive number (~14 µs) to contrast with the ~1.5 µs in-kernel fence floor.
+10. **Non-power-of-two / unaligned sizes** — probe `BLOCK_BYTES` tail handling
+    (loop2/loop3 in the kernel) with sizes that aren't clean multiples of 256.
