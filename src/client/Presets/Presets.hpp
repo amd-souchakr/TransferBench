@@ -49,6 +49,7 @@ THE SOFTWARE.
 #include "Scaling.hpp"
 #include "Schmoo.hpp"
 #include "SmokeTest.hpp"
+#include "StreamProto.hpp"
 #include "Sweep.hpp"
 #include "WallClock.hpp"
 
@@ -87,6 +88,7 @@ std::map<std::string, PresetInfo> presetFuncMap =
   {"scaling",     {ScalingPreset,       "Run scaling test from one GPU to other devices"}},
   {"schmoo",      {SchmooPreset,        "Scaling tests for local/remote read/write/copy"}},
   {"smoketest",   {SmokeTestPreset,     "Simple correctness smoke-test"}},
+  {"streamproto", {StreamProtoPreset,   "Paired producer/consumer RCCL-protocol streaming roofline (SIMPLE/LL/LL64)"}},
   {"sweep",       {SweepPreset,         "Ordered sweep through sets of Transfers"}},
   {"wallclock",   {WallClockPreset,     "Tests wallclock consistency across XCCs within a GPU"}},
 };
