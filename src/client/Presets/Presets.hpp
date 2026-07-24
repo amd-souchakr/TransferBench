@@ -50,6 +50,7 @@ THE SOFTWARE.
 #include "Schmoo.hpp"
 #include "SmokeTest.hpp"
 #include "StreamProto.hpp"
+#include "StreamWindow.hpp"
 #include "Sweep.hpp"
 #include "WallClock.hpp"
 
@@ -89,6 +90,7 @@ std::map<std::string, PresetInfo> presetFuncMap =
   {"schmoo",      {SchmooPreset,        "Scaling tests for local/remote read/write/copy"}},
   {"smoketest",   {SmokeTestPreset,     "Simple correctness smoke-test"}},
   {"streamproto", {StreamProtoPreset,   "Paired producer/consumer RCCL-protocol streaming roofline (SIMPLE/LL/LL64)"}},
+  {"streamwindow",{StreamWindowPreset,  "Finite-window FIFO ring message injection/delivery-rate roofline (RAW/LL/LL64)"}},
   {"sweep",       {SweepPreset,         "Ordered sweep through sets of Transfers"}},
   {"wallclock",   {WallClockPreset,     "Tests wallclock consistency across XCCs within a GPU"}},
 };
