@@ -1,0 +1,19 @@
+# Single-process GPU-initiated AllReduce LL16 direct-reduce
+# GPUs: 8  MaxMsg: 1048576  Banks: 2  Strategy: adaptive-peer-waves+lds  PacketStride: 131072  Packet: 16B/8Bpayload  (Device0: gfx950:sramecc+:xnack-)
+#    bytes   avg_us   max_us       ctas  threads  verify
+        64    2.551    2.552          1      448  OK
+       128    2.499    2.500          1      448  OK
+       256    2.327    2.328          1      448  OK
+       512    2.485    2.485          1      448  OK
+      1024    3.531    3.532          1      896  OK
+      2048    3.539    3.540          2      896  OK
+      4096    3.546    3.547          4      896  OK
+      8192    3.570    3.571          8      896  OK
+     16384    3.645    3.646         16      896  OK
+     32768    3.974    3.975         32      896  OK
+     65536    7.649    7.650         64      896  OK
+    131072   15.555   15.556        128      896  OK
+    262144   30.961   30.961        256      896  OK
+    524288   61.072   61.072        512      896  OK
+   1048576  122.430  122.431       1024      896  OK
+# done.

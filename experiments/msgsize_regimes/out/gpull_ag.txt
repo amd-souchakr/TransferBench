@@ -1,0 +1,127 @@
+FATAL: sizes must be in [64,4096] and min<=max
+[smci355-ccs-aus-m14-33:1308066] *** Process received signal ***
+[smci355-ccs-aus-m14-33:1308066] Signal: Aborted (6)
+[smci355-ccs-aus-m14-33:1308066] Signal code:  (-6)
+[smci355-ccs-aus-m14-33:1308066] [ 0] /lib/x86_64-linux-gnu/libc.so.6(+0x42520)[0x7fbaf0868520]
+[smci355-ccs-aus-m14-33:1308066] [ 1] /lib/x86_64-linux-gnu/libc.so.6(pthread_kill+0x12c)[0x7fbaf08bc9fc]
+[smci355-ccs-aus-m14-33:1308066] [ 2] /lib/x86_64-linux-gnu/libc.so.6(raise+0x16)[0x7fbaf0868476]
+[smci355-ccs-aus-m14-33:1308066] [ 3] /lib/x86_64-linux-gnu/libc.so.6(abort+0xd3)[0x7fbaf084e7f3]
+[smci355-ccs-aus-m14-33:1308066] [ 4] build/kcb[0x253c7c]
+[smci355-ccs-aus-m14-33:1308066] [ 5] build/kcb[0x253171]
+[smci355-ccs-aus-m14-33:1308066] [ 6] build/kcb[0x24e323]
+[smci355-ccs-aus-m14-33:1308066] [ 7] /lib/x86_64-linux-gnu/libc.so.6(+0x29d90)[0x7fbaf084fd90]
+[smci355-ccs-aus-m14-33:1308066] [ 8] /lib/x86_64-linux-gnu/libc.so.6(__libc_start_main+0x80)[0x7fbaf084fe40]
+[smci355-ccs-aus-m14-33:1308066] [ 9] build/kcb[0x24d615]
+[smci355-ccs-aus-m14-33:1308066] *** End of error message ***
+FATAL: sizes must be in [64,4096] and min<=max
+[smci355-ccs-aus-m14-33:1308064] *** Process received signal ***
+[smci355-ccs-aus-m14-33:1308064] Signal: Aborted (6)
+[smci355-ccs-aus-m14-33:1308064] Signal code:  (-6)
+[smci355-ccs-aus-m14-33:1308064] [ 0] /lib/x86_64-linux-gnu/libc.so.6(+0x42520)[0x7f53e1dac520]
+[smci355-ccs-aus-m14-33:1308064] [ 1] /lib/x86_64-linux-gnu/libc.so.6(pthread_kill+0x12c)[0x7f53e1e009fc]
+[smci355-ccs-aus-m14-33:1308064] [ 2] /lib/x86_64-linux-gnu/libc.so.6(raise+0x16)[0x7f53e1dac476]
+[smci355-ccs-aus-m14-33:1308064] [ 3] /lib/x86_64-linux-gnu/libc.so.6(abort+0xd3)[0x7f53e1d927f3]
+[smci355-ccs-aus-m14-33:1308064] [ 4] build/kcb[0x253c7c]
+[smci355-ccs-aus-m14-33:1308064] [ 5] build/kcb[0x253171]
+[smci355-ccs-aus-m14-33:1308064] [ 6] build/kcb[0x24e323]
+[smci355-ccs-aus-m14-33:1308064] [ 7] /lib/x86_64-linux-gnu/libc.so.6(+0x29d90)[0x7f53e1d93d90]
+[smci355-ccs-aus-m14-33:1308064] [ 8] /lib/x86_64-linux-gnu/libc.so.6(__libc_start_main+0x80)[0x7f53e1d93e40]
+[smci355-ccs-aus-m14-33:1308064] [ 9] build/kcb[0x24d615]
+[smci355-ccs-aus-m14-33:1308064] *** End of error message ***
+FATAL: sizes must be in [64,4096] and min<=max
+[smci355-ccs-aus-m14-33:1308065] *** Process received signal ***
+[smci355-ccs-aus-m14-33:1308065] Signal: Aborted (6)
+[smci355-ccs-aus-m14-33:1308065] Signal code:  (-6)
+FATAL: sizes must be in [64,4096] and min<=max
+[smci355-ccs-aus-m14-33:1308069] *** Process received signal ***
+[smci355-ccs-aus-m14-33:1308069] Signal: Aborted (6)
+[smci355-ccs-aus-m14-33:1308069] Signal code:  (-6)
+[smci355-ccs-aus-m14-33:1308065] [ 0] /lib/x86_64-linux-gnu/libc.so.6(+0x42520)[0x7faec30f4520]
+[smci355-ccs-aus-m14-33:1308065] [ 1] /lib/x86_64-linux-gnu/libc.so.6(pthread_kill+0x12c)[0x7faec31489fc]
+[smci355-ccs-aus-m14-33:1308065] [ 2] /lib/x86_64-linux-gnu/libc.so.6(raise+0x16)[0x7faec30f4476]
+[smci355-ccs-aus-m14-33:1308065] [ 3] /lib/x86_64-linux-gnu/libc.so.6(abort+0xd3)[0x7faec30da7f3]
+[smci355-ccs-aus-m14-33:1308065] [ 4] build/kcb[0x253c7c]
+[smci355-ccs-aus-m14-33:1308065] [ 5] build/kcb[0x253171]
+[smci355-ccs-aus-m14-33:1308065] [ 6] build/kcb[0x24e323]
+[smci355-ccs-aus-m14-33:1308065] [ 7] /lib/x86_64-linux-gnu/libc.so.6(+0x29d90)[0x7faec30dbd90]
+[smci355-ccs-aus-m14-33:1308065] [ 8] /lib/x86_64-linux-gnu/libc.so.6(__libc_start_main+0x80)[0x7faec30dbe40]
+[smci355-ccs-aus-m14-33:1308065] [ 9] build/kcb[0x24d615]
+[smci355-ccs-aus-m14-33:1308065] *** End of error message ***
+[smci355-ccs-aus-m14-33:1308069] [ 0] /lib/x86_64-linux-gnu/libc.so.6(+0x42520)[0x7f9eb92eb520]
+[smci355-ccs-aus-m14-33:1308069] [ 1] /lib/x86_64-linux-gnu/libc.so.6(pthread_kill+0x12c)[0x7f9eb933f9fc]
+[smci355-ccs-aus-m14-33:1308069] [ 2] /lib/x86_64-linux-gnu/libc.so.6(raise+0x16)[0x7f9eb92eb476]
+[smci355-ccs-aus-m14-33:1308069] [ 3] /lib/x86_64-linux-gnu/libc.so.6(abort+0xd3)[0x7f9eb92d17f3]
+[smci355-ccs-aus-m14-33:1308069] [ 4] build/kcb[0x253c7c]
+[smci355-ccs-aus-m14-33:1308069] [ 5] build/kcb[0x253171]
+[smci355-ccs-aus-m14-33:1308069] [ 6] build/kcb[0x24e323]
+[smci355-ccs-aus-m14-33:1308069] [ 7] /lib/x86_64-linux-gnu/libc.so.6(+0x29d90)[0x7f9eb92d2d90]
+[smci355-ccs-aus-m14-33:1308069] [ 8] /lib/x86_64-linux-gnu/libc.so.6(__libc_start_main+0x80)[0x7f9eb92d2e40]
+[smci355-ccs-aus-m14-33:1308069] [ 9] build/kcb[0x24d615]
+[smci355-ccs-aus-m14-33:1308069] *** End of error message ***
+FATAL: sizes must be in [64,4096] and min<=max
+[smci355-ccs-aus-m14-33:1308067] *** Process received signal ***
+[smci355-ccs-aus-m14-33:1308067] Signal: Aborted (6)
+[smci355-ccs-aus-m14-33:1308067] Signal code:  (-6)
+[smci355-ccs-aus-m14-33:1308067] [ 0] /lib/x86_64-linux-gnu/libc.so.6(+0x42520)[0x7f37fadd5520]
+[smci355-ccs-aus-m14-33:1308067] [ 1] /lib/x86_64-linux-gnu/libc.so.6(pthread_kill+0x12c)[0x7f37fae299fc]
+[smci355-ccs-aus-m14-33:1308067] [ 2] /lib/x86_64-linux-gnu/libc.so.6(raise+0x16)[0x7f37fadd5476]
+[smci355-ccs-aus-m14-33:1308067] [ 3] /lib/x86_64-linux-gnu/libc.so.6(abort+0xd3)[0x7f37fadbb7f3]
+[smci355-ccs-aus-m14-33:1308067] [ 4] build/kcb[0x253c7c]
+[smci355-ccs-aus-m14-33:1308067] [ 5] build/kcb[0x253171]
+[smci355-ccs-aus-m14-33:1308067] [ 6] build/kcb[0x24e323]
+[smci355-ccs-aus-m14-33:1308067] [ 7] /lib/x86_64-linux-gnu/libc.so.6(+0x29d90)[0x7f37fadbcd90]
+[smci355-ccs-aus-m14-33:1308067] [ 8] /lib/x86_64-linux-gnu/libc.so.6(__libc_start_main+0x80)[0x7f37fadbce40]
+[smci355-ccs-aus-m14-33:1308067] [ 9] build/kcb[0x24d615]
+[smci355-ccs-aus-m14-33:1308067] *** End of error message ***
+FATAL: sizes must be in [64,4096] and min<=max
+[smci355-ccs-aus-m14-33:1308071] *** Process received signal ***
+[smci355-ccs-aus-m14-33:1308071] Signal: Aborted (6)
+[smci355-ccs-aus-m14-33:1308071] Signal code:  (-6)
+[smci355-ccs-aus-m14-33:1308071] [ 0] /lib/x86_64-linux-gnu/libc.so.6(+0x42520)[0x7f7395d5c520]
+[smci355-ccs-aus-m14-33:1308071] [ 1] /lib/x86_64-linux-gnu/libc.so.6(pthread_kill+0x12c)[0x7f7395db09fc]
+[smci355-ccs-aus-m14-33:1308071] [ 2] /lib/x86_64-linux-gnu/libc.so.6(raise+0x16)[0x7f7395d5c476]
+[smci355-ccs-aus-m14-33:1308071] [ 3] /lib/x86_64-linux-gnu/libc.so.6(abort+0xd3)[0x7f7395d427f3]
+[smci355-ccs-aus-m14-33:1308071] [ 4] build/kcb[0x253c7c]
+[smci355-ccs-aus-m14-33:1308071] [ 5] build/kcb[0x253171]
+[smci355-ccs-aus-m14-33:1308071] [ 6] build/kcb[0x24e323]
+[smci355-ccs-aus-m14-33:1308071] [ 7] /lib/x86_64-linux-gnu/libc.so.6(+0x29d90)[0x7f7395d43d90]
+[smci355-ccs-aus-m14-33:1308071] [ 8] /lib/x86_64-linux-gnu/libc.so.6(__libc_start_main+0x80)[0x7f7395d43e40]
+[smci355-ccs-aus-m14-33:1308071] [ 9] build/kcb[0x24d615]
+[smci355-ccs-aus-m14-33:1308071] *** End of error message ***
+FATAL: sizes must be in [64,4096] and min<=max
+[smci355-ccs-aus-m14-33:1308068] *** Process received signal ***
+[smci355-ccs-aus-m14-33:1308068] Signal: Aborted (6)
+[smci355-ccs-aus-m14-33:1308068] Signal code:  (-6)
+[smci355-ccs-aus-m14-33:1308068] [ 0] /lib/x86_64-linux-gnu/libc.so.6(+0x42520)[0x7fc94401d520]
+[smci355-ccs-aus-m14-33:1308068] [ 1] /lib/x86_64-linux-gnu/libc.so.6(pthread_kill+0x12c)[0x7fc9440719fc]
+[smci355-ccs-aus-m14-33:1308068] [ 2] /lib/x86_64-linux-gnu/libc.so.6(raise+0x16)[0x7fc94401d476]
+[smci355-ccs-aus-m14-33:1308068] [ 3] /lib/x86_64-linux-gnu/libc.so.6(abort+0xd3)[0x7fc9440037f3]
+[smci355-ccs-aus-m14-33:1308068] [ 4] build/kcb[0x253c7c]
+[smci355-ccs-aus-m14-33:1308068] [ 5] build/kcb[0x253171]
+[smci355-ccs-aus-m14-33:1308068] [ 6] build/kcb[0x24e323]
+[smci355-ccs-aus-m14-33:1308068] [ 7] /lib/x86_64-linux-gnu/libc.so.6(+0x29d90)[0x7fc944004d90]
+[smci355-ccs-aus-m14-33:1308068] [ 8] FATAL: sizes must be in [64,4096] and min<=max
+/lib/x86_64-linux-gnu/libc.so.6(__libc_start_main+0x80)[0x7fc944004e40]
+[smci355-ccs-aus-m14-33:1308068] [ 9] build/kcb[0x24d615]
+[smci355-ccs-aus-m14-33:1308068] *** End of error message ***
+[smci355-ccs-aus-m14-33:1308070] *** Process received signal ***
+[smci355-ccs-aus-m14-33:1308070] Signal: Aborted (6)
+[smci355-ccs-aus-m14-33:1308070] Signal code:  (-6)
+[smci355-ccs-aus-m14-33:1308070] [ 0] /lib/x86_64-linux-gnu/libc.so.6(+0x42520)[0x7f96a5f17520]
+[smci355-ccs-aus-m14-33:1308070] [ 1] /lib/x86_64-linux-gnu/libc.so.6(pthread_kill+0x12c)[0x7f96a5f6b9fc]
+[smci355-ccs-aus-m14-33:1308070] [ 2] /lib/x86_64-linux-gnu/libc.so.6(raise+0x16)[0x7f96a5f17476]
+[smci355-ccs-aus-m14-33:1308070] [ 3] /lib/x86_64-linux-gnu/libc.so.6(abort+0xd3)[0x7f96a5efd7f3]
+[smci355-ccs-aus-m14-33:1308070] [ 4] build/kcb[0x253c7c]
+[smci355-ccs-aus-m14-33:1308070] [ 5] build/kcb[0x253171]
+[smci355-ccs-aus-m14-33:1308070] [ 6] build/kcb[0x24e323]
+[smci355-ccs-aus-m14-33:1308070] [ 7] /lib/x86_64-linux-gnu/libc.so.6(+0x29d90)[0x7f96a5efed90]
+[smci355-ccs-aus-m14-33:1308070] [ 8] /lib/x86_64-linux-gnu/libc.so.6(__libc_start_main+0x80)[0x7f96a5efee40]
+[smci355-ccs-aus-m14-33:1308070] [ 9] build/kcb[0x24d615]
+[smci355-ccs-aus-m14-33:1308070] *** End of error message ***
+--------------------------------------------------------------------------
+Primary job  terminated normally, but 1 process returned
+a non-zero exit code. Per user-direction, the job has been aborted.
+--------------------------------------------------------------------------
+--------------------------------------------------------------------------
+mpirun noticed that process rank 2 with PID 0 on node smci355-ccs-aus-m14-33 exited on signal 6 (Aborted).
+--------------------------------------------------------------------------

@@ -1,0 +1,144 @@
+TransferBench v1.69.00 (experiment/xgmi-stream-roof:048bd51) (with NIC support) (Single-node mode)
+=============================================================================================================
+[Common]                              (Suppress by setting HIDE_ENV=1)
+ALWAYS_VALIDATE      =            0 : Validation after all iterations
+BLOCK_BYTES          =          256 : Each CU gets a mulitple of 256 bytes to copy
+BYTE_OFFSET          =            0 : Using byte offset of 0
+CU_MASK              =            0 : All
+FILL_COMPRESS        =            0 : Not specified
+FILL_PATTERN         =            0 : Element i = ((i * 517) modulo 383 + 31) * (srcBufferIdx + 1)
+GFX_BLOCK_ORDER      =            0 : Thread block ordering: Sequential
+GFX_BLOCK_SIZE       =          256 : Threadblock size of 256
+GFX_KERNEL           =            0 : force GpuReduceKernel
+GFX_SE_TYPE          =            0 : SubExecutor granularity: Threadblock
+GFX_SINGLE_TEAM      =            0 : Each CUs operates on its own disjoint subarray
+GFX_TEMPORAL         =            0 : Not using non-temporal loads/stores
+GFX_UNROLL           =            4 : Using GFX unroll factor of 4
+GFX_WAVE_ORDER       =            0 : Using GFX wave ordering of Unroll,Wavefront,CU
+GFX_WORD_SIZE        =            4 : Using GFX word size of 4 (DWORDx4)
+GPU_MAX_HW_QUEUES    =           16 : Max 16 hardware queues per GPU device
+IP_ADDRESS_FAMILY    =            4 : IP address family is set to IPv4
+IB_GID_INDEX         =           -1 : RoCE GID index is set to auto
+IB_PORT_NUMBER       =            1 : IB port number is set to 1
+NIC_CHUNK_BYTES      =   1073741824 : Sending 1073741824 bytes at a time for NIC RDMA
+NIC_CQ_POLL_BATCH    =            4 : Polling 4 CQ entries per ibv_poll_cq call
+NIC_RELAX_ORDER      =            1 : Using relaxed ordering for NIC RDMA
+NIC_SERVICE_LEVEL    =            0 : IB service level (sl) set to 0
+NIC_TRAFFIC_CLASS    =            0 : RoCE traffic class (DSCP) set to 0
+ROCE_VERSION         =            2 : RoCE version is set to 2
+MIN_VAR_SUBEXEC      =            1 : Using at least 1 subexecutor(s) for variable subExec tranfers
+MAX_VAR_SUBEXEC      =            0 : Using up to all available subexecutors for variable subExec transfers
+NUM_ITERATIONS       =           10 : Running 10  timed iteration(s)
+NUM_SUBITERATIONS    =            1 : Running 1 subiterations
+NUM_WARMUPS          =            3 : Running 3 warmup iteration(s) per Test
+SHOW_BORDERS         =            1 : Showing ASCII box-drawing characaters in tables
+SHOW_ITERATIONS      =            0 : Hiding per-iteration timing
+SHOW_PERCENTILES     =            0 : Disabled
+USE_HIP_EVENTS       =            1 : Using HIP events for GFX/DMA Executor timing
+USE_HSA_DMA          =            0 : Using hipMemcpyAsync for DMA execution
+USE_INTERACTIVE      =            0 : Running in non-interactive mode
+USE_SINGLE_STREAM    =            1 : Using single stream per GFX device
+VALIDATE_DIRECT      =            0 : Validate GPU destination memory via CPU staging buffer
+VALIDATE_SOURCE      =            0 : Do not perform source validation after prep
+
+## a2a D2D + relay 1 D2H + 1 H2D per GPU (equal streams)
+Test 1:
+-------------------┬--------------┬------------┬-------------------┬--------------------
+  Executor: DMA 00 │ 228.904 GB/s │   2.639 ms │   603979776 bytes │ 489.947 GB/s (sum) 
+-------------------┼--------------┼------------┼-------------------┼--------------------
+     Transfer 0    │  55.279 GB/s │   1.214 ms │    67108864 bytes │ G0 -> D0:1 -> G1   
+     Transfer 1    │  55.962 GB/s │   1.199 ms │    67108864 bytes │ G0 -> D0:1 -> G2   
+     Transfer 2    │  56.401 GB/s │   1.190 ms │    67108864 bytes │ G0 -> D0:1 -> G3   
+     Transfer 3    │  56.738 GB/s │   1.183 ms │    67108864 bytes │ G0 -> D0:1 -> G4   
+     Transfer 4    │  55.607 GB/s │   1.207 ms │    67108864 bytes │ G0 -> D0:1 -> G5   
+     Transfer 5    │  57.685 GB/s │   1.163 ms │    67108864 bytes │ G0 -> D0:1 -> G6   
+     Transfer 6    │  58.054 GB/s │   1.156 ms │    67108864 bytes │ G0 -> D0:1 -> G7   
+     Transfer 56   │  48.533 GB/s │   1.383 ms │    67108864 bytes │ G0 -> D0:1 -> P0   
+     Transfer 64   │  45.686 GB/s │   1.469 ms │    67108864 bytes │ P0 -> D0:1 -> G0   
+-------------------┼--------------┼------------┼-------------------┼--------------------
+  Executor: DMA 01 │ 210.058 GB/s │   2.875 ms │   603979776 bytes │ 487.506 GB/s (sum) 
+-------------------┼--------------┼------------┼-------------------┼--------------------
+     Transfer 7    │  54.380 GB/s │   1.234 ms │    67108864 bytes │ G1 -> D1:1 -> G0   
+     Transfer 8    │  55.720 GB/s │   1.204 ms │    67108864 bytes │ G1 -> D1:1 -> G2   
+     Transfer 9    │  55.814 GB/s │   1.202 ms │    67108864 bytes │ G1 -> D1:1 -> G3   
+     Transfer 10   │  56.039 GB/s │   1.198 ms │    67108864 bytes │ G1 -> D1:1 -> G4   
+     Transfer 11   │  56.065 GB/s │   1.197 ms │    67108864 bytes │ G1 -> D1:1 -> G5   
+     Transfer 12   │  58.312 GB/s │   1.151 ms │    67108864 bytes │ G1 -> D1:1 -> G6   
+     Transfer 13   │  57.858 GB/s │   1.160 ms │    67108864 bytes │ G1 -> D1:1 -> G7   
+     Transfer 57   │  47.629 GB/s │   1.409 ms │    67108864 bytes │ G1 -> D1:1 -> P1   
+     Transfer 65   │  45.688 GB/s │   1.469 ms │    67108864 bytes │ P1 -> D1:1 -> G1   
+-------------------┼--------------┼------------┼-------------------┼--------------------
+  Executor: DMA 02 │ 211.312 GB/s │   2.858 ms │   603979776 bytes │ 492.509 GB/s (sum) 
+-------------------┼--------------┼------------┼-------------------┼--------------------
+     Transfer 14   │  55.376 GB/s │   1.212 ms │    67108864 bytes │ G2 -> D2:1 -> G0   
+     Transfer 15   │  56.671 GB/s │   1.184 ms │    67108864 bytes │ G2 -> D2:1 -> G1   
+     Transfer 16   │  56.366 GB/s │   1.191 ms │    67108864 bytes │ G2 -> D2:1 -> G3   
+     Transfer 17   │  56.292 GB/s │   1.192 ms │    67108864 bytes │ G2 -> D2:1 -> G4   
+     Transfer 18   │  56.046 GB/s │   1.197 ms │    67108864 bytes │ G2 -> D2:1 -> G5   
+     Transfer 19   │  58.329 GB/s │   1.151 ms │    67108864 bytes │ G2 -> D2:1 -> G6   
+     Transfer 20   │  57.996 GB/s │   1.157 ms │    67108864 bytes │ G2 -> D2:1 -> G7   
+     Transfer 58   │  48.223 GB/s │   1.392 ms │    67108864 bytes │ G2 -> D2:1 -> P2   
+     Transfer 66   │  47.209 GB/s │   1.422 ms │    67108864 bytes │ P2 -> D2:1 -> G2   
+-------------------┼--------------┼------------┼-------------------┼--------------------
+  Executor: DMA 03 │ 211.976 GB/s │   2.849 ms │   603979776 bytes │ 488.966 GB/s (sum) 
+-------------------┼--------------┼------------┼-------------------┼--------------------
+     Transfer 21   │  55.500 GB/s │   1.209 ms │    67108864 bytes │ G3 -> D3:1 -> G0   
+     Transfer 22   │  56.008 GB/s │   1.198 ms │    67108864 bytes │ G3 -> D3:1 -> G1   
+     Transfer 23   │  55.508 GB/s │   1.209 ms │    67108864 bytes │ G3 -> D3:1 -> G2   
+     Transfer 24   │  56.268 GB/s │   1.193 ms │    67108864 bytes │ G3 -> D3:1 -> G4   
+     Transfer 25   │  56.258 GB/s │   1.193 ms │    67108864 bytes │ G3 -> D3:1 -> G5   
+     Transfer 26   │  58.007 GB/s │   1.157 ms │    67108864 bytes │ G3 -> D3:1 -> G6   
+     Transfer 27   │  58.277 GB/s │   1.152 ms │    67108864 bytes │ G3 -> D3:1 -> G7   
+     Transfer 59   │  47.188 GB/s │   1.422 ms │    67108864 bytes │ G3 -> D3:1 -> P3   
+     Transfer 67   │  45.952 GB/s │   1.460 ms │    67108864 bytes │ P3 -> D3:1 -> G3   
+-------------------┼--------------┼------------┼-------------------┼--------------------
+  Executor: DMA 04 │ 170.653 GB/s │   3.539 ms │   603979776 bytes │ 455.356 GB/s (sum) 
+-------------------┼--------------┼------------┼-------------------┼--------------------
+     Transfer 28   │  54.031 GB/s │   1.242 ms │    67108864 bytes │ G4 -> D4:1 -> G0   
+     Transfer 29   │  55.029 GB/s │   1.220 ms │    67108864 bytes │ G4 -> D4:1 -> G1   
+     Transfer 30   │  55.670 GB/s │   1.205 ms │    67108864 bytes │ G4 -> D4:1 -> G2   
+     Transfer 31   │  54.625 GB/s │   1.229 ms │    67108864 bytes │ G4 -> D4:1 -> G3   
+     Transfer 32   │  54.967 GB/s │   1.221 ms │    67108864 bytes │ G4 -> D4:1 -> G5   
+     Transfer 33   │  57.962 GB/s │   1.158 ms │    67108864 bytes │ G4 -> D4:1 -> G6   
+     Transfer 34   │  57.778 GB/s │   1.161 ms │    67108864 bytes │ G4 -> D4:1 -> G7   
+     Transfer 60   │  34.232 GB/s │   1.960 ms │    67108864 bytes │ G4 -> D4:1 -> P4   
+     Transfer 68   │  31.061 GB/s │   2.161 ms │    67108864 bytes │ P4 -> D4:1 -> G4   
+-------------------┼--------------┼------------┼-------------------┼--------------------
+  Executor: DMA 05 │ 159.820 GB/s │   3.779 ms │   603979776 bytes │ 448.292 GB/s (sum) 
+-------------------┼--------------┼------------┼-------------------┼--------------------
+     Transfer 35   │  53.011 GB/s │   1.266 ms │    67108864 bytes │ G5 -> D5:1 -> G0   
+     Transfer 36   │  54.919 GB/s │   1.222 ms │    67108864 bytes │ G5 -> D5:1 -> G1   
+     Transfer 37   │  55.063 GB/s │   1.219 ms │    67108864 bytes │ G5 -> D5:1 -> G2   
+     Transfer 38   │  55.267 GB/s │   1.214 ms │    67108864 bytes │ G5 -> D5:1 -> G3   
+     Transfer 39   │  54.896 GB/s │   1.222 ms │    67108864 bytes │ G5 -> D5:1 -> G4   
+     Transfer 40   │  57.851 GB/s │   1.160 ms │    67108864 bytes │ G5 -> D5:1 -> G6   
+     Transfer 41   │  57.596 GB/s │   1.165 ms │    67108864 bytes │ G5 -> D5:1 -> G7   
+     Transfer 61   │  30.745 GB/s │   2.183 ms │    67108864 bytes │ G5 -> D5:1 -> P5   
+     Transfer 69   │  28.945 GB/s │   2.318 ms │    67108864 bytes │ P5 -> D5:1 -> G5   
+-------------------┼--------------┼------------┼-------------------┼--------------------
+  Executor: DMA 06 │ 171.796 GB/s │   3.516 ms │   603979776 bytes │ 446.085 GB/s (sum) 
+-------------------┼--------------┼------------┼-------------------┼--------------------
+     Transfer 42   │  53.859 GB/s │   1.246 ms │    67108864 bytes │ G6 -> D6:1 -> G0   
+     Transfer 43   │  54.745 GB/s │   1.226 ms │    67108864 bytes │ G6 -> D6:1 -> G1   
+     Transfer 44   │  48.247 GB/s │   1.391 ms │    67108864 bytes │ G6 -> D6:1 -> G2   
+     Transfer 45   │  54.717 GB/s │   1.226 ms │    67108864 bytes │ G6 -> D6:1 -> G3   
+     Transfer 46   │  55.219 GB/s │   1.215 ms │    67108864 bytes │ G6 -> D6:1 -> G4   
+     Transfer 47   │  57.767 GB/s │   1.162 ms │    67108864 bytes │ G6 -> D6:1 -> G5   
+     Transfer 48   │  57.406 GB/s │   1.169 ms │    67108864 bytes │ G6 -> D6:1 -> G7   
+     Transfer 62   │  33.170 GB/s │   2.023 ms │    67108864 bytes │ G6 -> D6:1 -> P6   
+     Transfer 70   │  30.956 GB/s │   2.168 ms │    67108864 bytes │ P6 -> D6:1 -> G6   
+-------------------┼--------------┼------------┼-------------------┼--------------------
+  Executor: DMA 07 │ 166.793 GB/s │   3.621 ms │   603979776 bytes │ 448.461 GB/s (sum) 
+-------------------┼--------------┼------------┼-------------------┼--------------------
+     Transfer 49   │  54.040 GB/s │   1.242 ms │    67108864 bytes │ G7 -> D7:1 -> G0   
+     Transfer 50   │  55.099 GB/s │   1.218 ms │    67108864 bytes │ G7 -> D7:1 -> G1   
+     Transfer 51   │  54.856 GB/s │   1.223 ms │    67108864 bytes │ G7 -> D7:1 -> G2   
+     Transfer 52   │  54.836 GB/s │   1.224 ms │    67108864 bytes │ G7 -> D7:1 -> G3   
+     Transfer 53   │  54.535 GB/s │   1.231 ms │    67108864 bytes │ G7 -> D7:1 -> G4   
+     Transfer 54   │  57.391 GB/s │   1.169 ms │    67108864 bytes │ G7 -> D7:1 -> G5   
+     Transfer 55   │  57.618 GB/s │   1.165 ms │    67108864 bytes │ G7 -> D7:1 -> G6   
+     Transfer 63   │  30.494 GB/s │   2.201 ms │    67108864 bytes │ G7 -> D7:1 -> P7   
+     Transfer 71   │  29.591 GB/s │   2.268 ms │    67108864 bytes │ P7 -> D7:1 -> G7   
+-------------------┼--------------┼------------┼-------------------┼--------------------
+   Aggregate (CPU) │1148.889 GB/s │   4.206 ms │  4831838208 bytes │ Overhead 0.427 ms  
+-------------------┴--------------┴------------┴-------------------┴--------------------
