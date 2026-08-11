@@ -49,6 +49,7 @@ THE SOFTWARE.
 #include "Scaling.hpp"
 #include "Schmoo.hpp"
 #include "SmokeTest.hpp"
+#include "StreamPingPong.hpp"
 #include "StreamProto.hpp"
 #include "StreamWindow.hpp"
 #include "Sweep.hpp"
@@ -89,6 +90,7 @@ std::map<std::string, PresetInfo> presetFuncMap =
   {"scaling",     {ScalingPreset,       "Run scaling test from one GPU to other devices"}},
   {"schmoo",      {SchmooPreset,        "Scaling tests for local/remote read/write/copy"}},
   {"smoketest",   {SmokeTestPreset,     "Simple correctness smoke-test"}},
+  {"streampingpong",{StreamPingPongPreset,"Single-message LL64 ping-pong round-trip latency T(n)=alpha+beta*n between two GPUs"}},
   {"streamproto", {StreamProtoPreset,   "Paired producer/consumer RCCL-protocol streaming roofline (SIMPLE/LL/LL64)"}},
   {"streamwindow",{StreamWindowPreset,  "Finite-window FIFO ring message injection/delivery-rate roofline (RAW/LL/LL64)"}},
   {"sweep",       {SweepPreset,         "Ordered sweep through sets of Transfers"}},
