@@ -317,15 +317,15 @@ def make_knee_plot(rows: list[dict]):
         ax.plot(xs, ys, marker="o", ms=4, lw=1.8, color=color, label=f"{cu} CU")
 
     ax.axhline(LL64_ROOF, color="0.35", ls="--", lw=1.2)
-    ax.text(sizes[0] * 1.2, LL64_ROOF * 1.04,
+    ax.text(sizes[-1], LL64_ROOF - 1.2,
             f"LL64 stream roof  ~{LL64_ROOF:g} GB/s (57 x 7/8)", color="0.3",
-            fontsize=9, va="bottom")
+            fontsize=9, va="top", ha="right")
     ax.axhline(RAW_ROOF, color="0.6", ls=":", lw=1.0)
-    ax.text(sizes[-1], RAW_ROOF * 1.02, f"raw XGMI roof ~{RAW_ROOF:g}", color="0.5",
+    ax.text(sizes[-1], RAW_ROOF + 0.4, f"raw XGMI roof ~{RAW_ROOF:g}", color="0.5",
             fontsize=9, va="bottom", ha="right")
 
     ax.set_xscale("log", base=2)
-    ax.set_yscale("log")
+    ax.set_ylim(0, RAW_ROOF + 5)
     ax.yaxis.set_major_formatter(FuncFormatter(lambda y, _: f"{y:g}"))
     ax.set_xlabel("message size n")
     ax.set_ylabel("achieved one-way bandwidth  n / (RTT/2)  (GB/s)")
