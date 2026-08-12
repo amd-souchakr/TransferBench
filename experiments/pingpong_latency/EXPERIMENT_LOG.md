@@ -25,6 +25,11 @@ streaming-roof family:
   - `rtt_sweep.py` — headline chart: one-way time `T(n)=RTT/2` and effective one-way
     bandwidth `n/T(n)` vs message size, with the `alpha+beta*n` tail fit. Outputs
     `rtt_sweep.csv` / `rtt_sweep.png`.
+- **Companion studies:**
+  - `GEOMETRY_SWEEP.md` — best launch *geometry* (`CU × blockSize`, i.e. thread-level
+    parallelism) per message size.
+  - `ILP_TLP.md` — does per-thread *instruction-level* parallelism (`#pragma unroll`, the
+    `UNROLL` knob) beat the best geometry? (Short answer: only under a hard low-CU budget.)
 
 ---
 
@@ -240,3 +245,6 @@ CSV schema (`rtt_sweep.csv`): `bytes, rtt_us, t_us, gbps, valid`
    `WINDOW=1`-style round-trip floor separate from the tail-fit `alpha`.
 4. **Barrier-cost ablation** — replace the hand-rolled grid barrier with cooperative-
    groups `grid.sync()` and quantify its contribution to `alpha`.
+5. **ILP vs TLP** — *(done, see `ILP_TLP.md`)* sweep the per-thread `UNROLL` factor
+   against CU count: ILP recovers +25–42 % only at a starved 1–2 CU budget and never beats
+   the TLP-saturated best geometry, since the plateau is fabric-roof-limited.

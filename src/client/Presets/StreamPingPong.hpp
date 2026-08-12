@@ -146,30 +146,86 @@ __device__ __forceinline__ void PpGridBarrier(uint32_t* count, uint32_t* gen,
 //   write-combines them into one atomic 64B fabric transaction -- data and flag land
 //   together, so the reader seeing the flag is guaranteed the whole line (no fence).
 //======================================================================================
+// A single 16B unit's pack (payload words or last-word+flag) into `v`.
+__device__ __forceinline__ void PpLL64PackUnit(uint64_t const* __restrict src,
+                                               size_t u, uint64_t seq, ulong2& v)
+{
+  int    const sub  = (int)(u & 3);
+  size_t const line = u >> 2;
+  uint64_t const* const s = src + line * 7;
+  if (sub < 3) { v.x = s[sub * 2]; v.y = s[sub * 2 + 1]; } // two payload words
+  else         { v.x = s[6];       v.y = seq; }           // last payload word + inline flag
+}
+
+// ILP-parameterized producer: each thread computes UNROLL independent 16B units and
+// issues their remote stores back-to-back, so UNROLL stores are in flight per thread
+// (memory-level parallelism) instead of one.  This raises bytes-in-flight at a FIXED
+// thread count -- the instruction-level companion to raising CU/blockSize (TLP).  With
+// UNROLL==1 this is byte-identical to the original single-store grid-stride loop.
+template <int UNROLL>
 __device__ __forceinline__ void PpLL64Produce(uint64_t* __restrict fifo,
                                               uint64_t const* __restrict src,
                                               size_t numLines, uint64_t seq,
                                               size_t gtid, size_t nThreads)
 {
   size_t const totalUnits = numLines * 4;              // four 16B units per 64B line
-  for (size_t u = gtid; u < totalUnits; u += nThreads) {
-    int    const sub  = (int)(u & 3);
-    size_t const line = u >> 2;
-    uint64_t const* const s = src + line * 7;
+  size_t u = gtid;
+  // Main unrolled body: UNROLL units per thread per step (all independent -> overlap).
+  size_t const step = (size_t)UNROLL * nThreads;
+  for (; u + (UNROLL - 1) * nThreads < totalUnits; u += step) {
+    ulong2 v[UNROLL];
+    #pragma unroll
+    for (int k = 0; k < UNROLL; k++) PpLL64PackUnit(src, u + (size_t)k * nThreads, seq, v[k]);
+    #pragma unroll
+    for (int k = 0; k < UNROLL; k++)
+      *reinterpret_cast<ulong2*>(&fifo[(u + (size_t)k * nThreads) * 2]) = v[k];
+  }
+  // Remainder (fewer than UNROLL units left for this thread).
+  for (; u < totalUnits; u += nThreads) {
     ulong2 v;
-    if (sub < 3) { v.x = s[sub * 2]; v.y = s[sub * 2 + 1]; } // two payload words
-    else         { v.x = s[6];       v.y = seq; }           // last payload word + inline flag
+    PpLL64PackUnit(src, u, seq, v);
     *reinterpret_cast<ulong2*>(&fifo[u * 2]) = v;
   }
 }
 
+// ILP-parameterized consumer: each thread keeps UNROLL lines "open" at once, polling all
+// of their inline flags every spin and copying each line out as soon as it arrives.  This
+// overlaps the fabric-arrival wait of UNROLL lines within one thread (latency hiding)
+// instead of serializing on one line's flag at a time.  UNROLL==1 reproduces the original
+// one-line-at-a-time spin+copy.
+template <int UNROLL>
 __device__ __forceinline__ void PpLL64Consume(uint64_t const* __restrict fifo,
                                               uint64_t* __restrict dst,
                                               size_t numLines, uint64_t seq,
                                               size_t gtid, size_t nThreads,
                                               uint32_t* __restrict errFlag)
 {
-  for (size_t line = gtid; line < numLines; line += nThreads) {
+  size_t const step = (size_t)UNROLL * nThreads;
+  size_t line = gtid;
+  for (; line + (UNROLL - 1) * nThreads < numLines; line += step) {
+    bool done[UNROLL];
+    #pragma unroll
+    for (int k = 0; k < UNROLL; k++) done[k] = false;
+    int remaining = UNROLL;
+    unsigned long long spins = 0;
+    while (remaining > 0) {
+      #pragma unroll
+      for (int k = 0; k < UNROLL; k++) {
+        if (!done[k]) {
+          uint64_t const* const d = fifo + (line + (size_t)k * nThreads) * 8;
+          if (PpPoll64(&d[7]) == seq) {
+            uint64_t* const o = dst + (line + (size_t)k * nThreads) * 7;
+            #pragma unroll
+            for (int e = 0; e < 7; e++) o[e] = d[e];
+            done[k] = true; remaining--;
+          }
+        }
+      }
+      if (++spins > PP_SPIN_TIMEOUT) { atomicOr(errFlag, PP_ERR_RECV_TIMEOUT); break; }
+    }
+  }
+  // Remainder (fewer than UNROLL lines left for this thread).
+  for (; line < numLines; line += nThreads) {
     uint64_t const* const d = fifo + line * 8;
     unsigned long long spins = 0;
     while (PpPoll64(&d[7]) != seq) {
@@ -185,6 +241,7 @@ __device__ __forceinline__ void PpLL64Consume(uint64_t const* __restrict fifo,
 // Initiator kernel (GPU A, persistent): for each round it sends one LL64 message to B,
 // then receives B's reply, timing the full round trip from A's own wall_clock64.
 //======================================================================================
+template <int UNROLL>
 __global__ void PpKernelA(uint64_t const* __restrict srcA,     // GPU A: msgElems
                           uint64_t*       __restrict recvA,     // GPU A: msgElems (from B)
                           uint64_t*       __restrict fifoAB,    // GPU B: numLines*8 u64 (remote write)
@@ -215,10 +272,10 @@ __global__ void PpKernelA(uint64_t const* __restrict srcA,     // GPU A: msgElem
     if (leader) t0 = GetTimestamp();                   // A-clock start of this round
 
     // (2) send A->B : publish the whole LL64 message (lines pipelined across all CUs)
-    PpLL64Produce(fifoAB, srcA, numLines, seq, gtid, nThreads);
+    PpLL64Produce<UNROLL>(fifoAB, srcA, numLines, seq, gtid, nThreads);
 
     // (5) receive B->A : poll the return message out of A-local memory and unpack it
-    PpLL64Consume(fifoBA, recvA, numLines, seq, gtid, nThreads, errFlag);
+    PpLL64Consume<UNROLL>(fifoBA, recvA, numLines, seq, gtid, nThreads, errFlag);
 
     // Round trip complete once EVERY A block has the full return message.
     PpGridBarrier(barCount, barGen, expected, errFlag);
@@ -241,6 +298,7 @@ __global__ void PpKernelA(uint64_t const* __restrict srcA,     // GPU A: msgElem
 // Responder kernel (GPU B, persistent): receives A's message, and ONLY after the entire
 // message is consumed (grid barrier) replies with its own same-size LL64 message.
 //======================================================================================
+template <int UNROLL>
 __global__ void PpKernelB(uint64_t const* __restrict srcB,     // GPU B: msgElems (reply payload)
                           uint64_t*       __restrict recvB,     // GPU B: msgElems (from A)
                           uint64_t const* __restrict fifoAB,    // GPU B: numLines*8 u64 (local read)
@@ -261,13 +319,13 @@ __global__ void PpKernelB(uint64_t const* __restrict srcB,     // GPU B: msgElem
     uint64_t const seq = m + 1;
 
     // (3) receive A->B : consume + unpack the whole message into B's receive buffer
-    PpLL64Consume(fifoAB, recvB, numLines, seq, gtid, nThreads, errFlag);
+    PpLL64Consume<UNROLL>(fifoAB, recvB, numLines, seq, gtid, nThreads, errFlag);
 
     // Spec: B replies ONLY after the ENTIRE message is receiver-visible/consumed.
     PpGridBarrier(barCount, barGen, expected, errFlag);
 
     // (4) send B->A : reply with a same-size LL64 message (lines pipelined across CUs)
-    PpLL64Produce(fifoBA, srcB, numLines, seq, gtid, nThreads);
+    PpLL64Produce<UNROLL>(fifoBA, srcB, numLines, seq, gtid, nThreads);
   }
 }
 
@@ -320,6 +378,7 @@ int StreamPingPongPreset(EnvVars&          ev,
   int              dstGpu        = EnvVars::GetEnvVar     ("DST_GPU"       ,             1);
   std::vector<int> numSesList    = EnvVars::GetEnvVarArray("NUM_SUB_EXECS" ,          {8});
   std::vector<int> blockSizes    = EnvVars::GetEnvVarArray("BLOCKSIZES"    ,        {256});
+  int              unroll        = EnvVars::GetEnvVar     ("UNROLL"        ,             1);
   int              numMessages   = EnvVars::GetEnvVar     ("NUM_MESSAGES"  ,          1000);
   int              numWarmups    = EnvVars::GetEnvVar     ("NUM_WARMUPS"   ,           200);
   int              numIterations = EnvVars::GetEnvVar     ("NUM_ITERATIONS",             3);
@@ -364,6 +423,9 @@ int StreamPingPongPreset(EnvVars&          ev,
       return ERR_FATAL;
     }
   }
+  if (unroll != 1 && unroll != 2 && unroll != 4 && unroll != 8) {
+    Utils::Print("[ERROR] UNROLL must be one of {1,2,4,8} (got %d)\n", unroll); return ERR_FATAL;
+  }
   if (numMessages   <= 0) { Utils::Print("[ERROR] NUM_MESSAGES must be positive\n"); return ERR_FATAL; }
   if (numWarmups    <  0) { Utils::Print("[ERROR] NUM_WARMUPS must be non-negative\n"); return ERR_FATAL; }
   if (numIterations <= 0) { Utils::Print("[ERROR] NUM_ITERATIONS must be positive\n"); return ERR_FATAL; }
@@ -374,6 +436,7 @@ int StreamPingPongPreset(EnvVars&          ev,
     ev.Print("DST_GPU"       , dstGpu                            , "Responder GPU B (holds fifoAB + recvB)");
     ev.Print("NUM_SUB_EXECS" , EnvVars::ToStr(numSesList).c_str(), "Threadblocks (CUs) per kernel (must be co-resident)");
     ev.Print("BLOCKSIZES"    , EnvVars::ToStr(blockSizes).c_str(), "Threadblock sizes to sweep (multiples of 64)");
+    ev.Print("UNROLL"        , unroll                            , "Per-thread ILP factor (stores/lines in flight): 1,2,4,8");
     ev.Print("SIZES"         , ev.GetStr(sizeStrs).c_str()       , "Message sizes to sweep (ignored if bytes arg given)");
     ev.Print("NUM_MESSAGES"  , numMessages                       , "Timed round trips per launch (best RTT reported)");
     ev.Print("NUM_WARMUPS"   , numWarmups                        , "Warmup round trips (excluded from timing)");
@@ -496,20 +559,29 @@ int StreamPingPongPreset(EnvVars&          ev,
 
           // Launch the responder FIRST (async), then the initiator (async).  Neither
           // stream is synchronized until both persistent kernels have been launched.
-          HIP_CALL(hipSetDevice(dstGpu));
-          PpKernelB<<<grid, block, 0, streamB>>>(
-              (uint64_t const*)srcB, (uint64_t*)recvB,
-              (uint64_t const*)fifoAB, (uint64_t*)fifoBA,
-              g.numLines, (uint64_t)numWarmups, (uint64_t)numMessages,
-              (uint32_t*)barCountB, (uint32_t*)barGenB, (uint32_t*)errFlagB);
-
-          HIP_CALL(hipSetDevice(srcGpu));
-          PpKernelA<<<grid, block, 0, streamA>>>(
-              (uint64_t const*)srcA, (uint64_t*)recvA,
-              (uint64_t*)fifoAB, (uint64_t const*)fifoBA,
-              g.numLines, (uint64_t)numWarmups, (uint64_t)numMessages,
-              (uint32_t*)barCountA, (uint32_t*)barGenA, (uint32_t*)errFlagA,
-              hBestRtt, hMeanRtt);
+          // UNROLL is a compile-time template parameter (no runtime cost); the host
+          // selects the instantiation matching the env knob.
+          auto launchPair = [&](auto kernelB, auto kernelA) {
+            HIP_CALL(hipSetDevice(dstGpu));
+            kernelB<<<grid, block, 0, streamB>>>(
+                (uint64_t const*)srcB, (uint64_t*)recvB,
+                (uint64_t const*)fifoAB, (uint64_t*)fifoBA,
+                g.numLines, (uint64_t)numWarmups, (uint64_t)numMessages,
+                (uint32_t*)barCountB, (uint32_t*)barGenB, (uint32_t*)errFlagB);
+            HIP_CALL(hipSetDevice(srcGpu));
+            kernelA<<<grid, block, 0, streamA>>>(
+                (uint64_t const*)srcA, (uint64_t*)recvA,
+                (uint64_t*)fifoAB, (uint64_t const*)fifoBA,
+                g.numLines, (uint64_t)numWarmups, (uint64_t)numMessages,
+                (uint32_t*)barCountA, (uint32_t*)barGenA, (uint32_t*)errFlagA,
+                hBestRtt, hMeanRtt);
+          };
+          switch (unroll) {
+            case 2:  launchPair(PpKernelB<2>, PpKernelA<2>); break;
+            case 4:  launchPair(PpKernelB<4>, PpKernelA<4>); break;
+            case 8:  launchPair(PpKernelB<8>, PpKernelA<8>); break;
+            default: launchPair(PpKernelB<1>, PpKernelA<1>); break;
+          }
 
           HIP_CALL(hipStreamSynchronize(streamA));
           HIP_CALL(hipStreamSynchronize(streamB));
