@@ -30,6 +30,9 @@ streaming-roof family:
     parallelism) per message size.
   - `ILP_TLP.md` — does per-thread *instruction-level* parallelism (`#pragma unroll`, the
     `UNROLL` knob) beat the best geometry? (Short answer: only under a hard low-CU budget.)
+  - `D2D_COMPARE.md` — best LL64 ping-pong BW vs TransferBench's own D2D remote-write+fence
+    copy BW (1 KB–1 GB): after the LL64 wire tax (`64/56`) the plateau gap vanishes
+    (adj gap ~1.00×); a residual latency-only bump remains in the 8–256 KB knee.
 
 ---
 
